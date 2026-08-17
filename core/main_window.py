@@ -1,18 +1,86 @@
-from PyQt6.QtWidgets import QMainWindow, QToolBar, QColorDialog, QFontDialog, QComboBox, QSpinBox, QFileDialog, QMessageBox, QWidget, QSizePolicy, QLabel, QLabel
-from PyQt6.QtGui import QActionGroup, QIcon, QUndoStack, QAction, QKeySequence, QShortcut, QBrush
-from PyQt6.QtCore import Qt, QSize
+from PyQt6.QtWidgets import (QMainWindow, QToolBar, QColorDialog, QFontDialog, QComboBox,
+                              QSpinBox, QFileDialog, QMessageBox, QWidget, QSizePolicy,
+                              QLabel, QToolButton)
+from PyQt6.QtGui import (QActionGroup, QIcon, QUndoStack, QAction, QKeySequence, QShortcut,
+                          QBrush, QPixmap, QPainter, QPen, QColor)
+from PyQt6.QtCore import Qt, QSize, QRect
 import qtawesome as qta
-from PyQt6.QtCore import Qt
 
 from core.properties import CanvasProperties, ToolType
 from core.canvas_scene import CanvasScene
 from core.canvas_view import CanvasView
 from utils import serialization
 
+class ColorSwatchButton(QToolButton):
+    """Toolbar button: renders a tool icon with a live color swatch strip below it."""
+
+    _ICON_H  = 20   # px — icon area height
+    _SWATCH_H = 5   # px — color strip height
+    _W       = 30   # px — total width
+
+    def __init__(self, icon_name: str, tooltip: str, initial_color, parent=None):
+        super().__init__(parent)
+        self._icon_name = icon_name
+        self._color = QColor(initial_color)
+        self.setToolTip(tooltip)
+        total_h = self._ICON_H + self._SWATCH_H + 4
+        self.setIconSize(QSize(self._W, total_h))
+        self.setFixedSize(QSize(self._W + 10, total_h + 10))
+        self.setStyleSheet(
+            "QToolButton { border-radius: 4px; padding: 2px; background: transparent; }"
+            "QToolButton:hover { background: #3d3d3d; }"
+            "QToolButton:pressed { background: #115293; }"
+        )
+        self._update_icon()
+
+    def set_color(self, color):
+        """Update the swatch to reflect a new color."""
+        self._color = QColor(color)
+        self._update_icon()
+
+    def _update_icon(self):
+        w = self._W
+        total_h = self._ICON_H + self._SWATCH_H + 4
+        pix = QPixmap(w, total_h)
+        pix.fill(Qt.GlobalColor.transparent)
+
+        p = QPainter(pix)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        # Draw the tool icon in the upper portion
+        ico = qta.icon(self._icon_name, color='white')
+        ico.paint(p, 0, 0, w, self._ICON_H)
+
+        # Colored swatch strip below the icon
+        swatch_y = self._ICON_H + 3
+        swatch_rect = QRect(1, swatch_y, w - 2, self._SWATCH_H)
+
+        # Checkerboard background to show transparency when color is transparent
+        if self._color.alpha() < 255:
+            tile = 3
+            for row in range((self._SWATCH_H // tile) + 1):
+                for col in range((w // tile) + 1):
+                    c = QColor('#cccccc') if (row + col) % 2 == 0 else QColor('#888888')
+                    p.fillRect(QRect(1 + col * tile, swatch_y + row * tile, tile, tile), c)
+
+        # Fill with the actual color (may be semi-transparent)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(self._color)
+        p.drawRoundedRect(swatch_rect, 2, 2)
+
+        # Subtle white border around the swatch
+        p.setPen(QPen(QColor(255, 255, 255, 90), 0.8))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(swatch_rect, 2, 2)
+
+        p.end()
+        self.setIcon(QIcon(pix))
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Witeboard")
+        self.setWindowTitle("Whiteboard")
         self.resize(1200, 800)
 
         self.properties = CanvasProperties()
@@ -121,6 +189,12 @@ class MainWindow(QMainWindow):
         self.action_zoom_all.triggered.connect(self.view.zoom_all)
         self.prop_toolbar.addAction(self.action_zoom_all)
 
+        self.action_print = QAction(qta.icon('mdi6.printer', color='white'), "Print", self)
+        self.action_print.setShortcut("Ctrl+P")
+        self.action_print.setToolTip("Print / Print Preview (Ctrl+P)")
+        self.action_print.triggered.connect(self._show_print_preview)
+        self.prop_toolbar.addAction(self.action_print)
+
         self.prop_toolbar.addSeparator()
 
         self.action_bring_front = QAction(qta.icon('mdi6.arrange-bring-to-front', color='white'), "Bring to Front", self)
@@ -157,17 +231,47 @@ class MainWindow(QMainWindow):
 
         self.prop_toolbar.addSeparator()
 
-        # Pen Color
-        self.action_pen_color = QAction(qta.icon('mdi6.palette', color='white'), "Pen Color", self)
-        self.action_pen_color.setToolTip("Select Line Color")
-        self.action_pen_color.triggered.connect(self._choose_pen_color)
-        self.prop_toolbar.addAction(self.action_pen_color)
+        # Pen (stroke) color button — icon: pencil + live color swatch
+        self.btn_pen_color = ColorSwatchButton(
+            'mdi6.pencil',
+            "Line / Stroke Color — click to change",
+            self.properties.pen_color,
+            self
+        )
+        self.btn_pen_color.clicked.connect(self._choose_pen_color)
+        self.prop_toolbar.addWidget(self.btn_pen_color)
 
-        # Brush Color
-        self.action_brush_color = QAction(qta.icon('mdi6.format-color-fill', color='white'), "Brush Color", self)
-        self.action_brush_color.setToolTip("Select Fill Color")
-        self.action_brush_color.triggered.connect(self._choose_brush_color)
-        self.prop_toolbar.addAction(self.action_brush_color)
+        # Brush (fill) color button — icon: paint bucket + live color swatch
+        self.btn_brush_color = ColorSwatchButton(
+            'mdi6.format-color-fill',
+            "Fill Color — click to change",
+            self.properties.brush_color,
+            self
+        )
+        self.btn_brush_color.clicked.connect(self._choose_brush_color)
+        self.prop_toolbar.addWidget(self.btn_brush_color)
+
+        self.prop_toolbar.addSeparator()
+
+        # Text color button — icon: format-color-text + live color swatch
+        self.btn_text_color = ColorSwatchButton(
+            'mdi6.format-color-text',
+            "Text Color — click to change",
+            self.properties.text_color,
+            self
+        )
+        self.btn_text_color.clicked.connect(self._choose_text_color)
+        self.prop_toolbar.addWidget(self.btn_text_color)
+
+        # Text background color button — icon: format-color-highlight + live color swatch
+        self.btn_text_bg_color = ColorSwatchButton(
+            'mdi6.format-color-highlight',
+            "Text Background Color — click to change",
+            self.properties.text_bg_color,
+            self
+        )
+        self.btn_text_bg_color.clicked.connect(self._choose_text_bg_color)
+        self.prop_toolbar.addWidget(self.btn_text_bg_color)
 
         # Pen Width
         self.spin_width = QSpinBox()
@@ -251,6 +355,7 @@ class MainWindow(QMainWindow):
         color = QColorDialog.getColor(self.properties.pen_color, self)
         if color.isValid():
             self.properties.pen_color = color
+            self.btn_pen_color.set_color(color)
             for item in self.scene.selectedItems():
                 if hasattr(item, 'setPen'):
                     pen = item.pen()
@@ -272,6 +377,7 @@ class MainWindow(QMainWindow):
         color = QColorDialog.getColor(self.properties.brush_color, self)
         if color.isValid():
             self.properties.brush_color = color
+            self.btn_brush_color.set_color(color)
             self.properties.brush_style = Qt.BrushStyle.SolidPattern
             from items.text_item import TextItem
             from items.grid_item import GridItem
@@ -303,6 +409,35 @@ class MainWindow(QMainWindow):
                         b.setColor(color)
                         b.setStyle(Qt.BrushStyle.SolidPattern)
                         item.setBrush(b)
+
+    def _choose_text_color(self):
+        """Set the foreground color of selected TextItems; also sets default for new texts."""
+        from items.text_item import TextItem
+        options = QColorDialog.ColorDialogOption.ShowAlphaChannel
+        color = QColorDialog.getColor(
+            self.properties.text_color, self, "Text Color", options)
+        if color.isValid():
+            self.properties.text_color = color
+            self.btn_text_color.set_color(color)
+            for item in self.scene.selectedItems():
+                if isinstance(item, TextItem):
+                    item.setDefaultTextColor(color)
+
+    def _choose_text_bg_color(self):
+        """Set the background fill of selected TextItems; also sets default for new texts."""
+        from items.text_item import TextItem
+        from PyQt6.QtGui import QBrush as _Brush
+        options = QColorDialog.ColorDialogOption.ShowAlphaChannel
+        color = QColorDialog.getColor(
+            self.properties.text_bg_color, self, "Text Background Color", options)
+        if color.isValid():
+            self.properties.text_bg_color = color
+            self.btn_text_bg_color.set_color(color)
+            brush = _Brush(color, Qt.BrushStyle.SolidPattern) if color.alpha() > 0 \
+                    else _Brush(Qt.BrushStyle.NoBrush)
+            for item in self.scene.selectedItems():
+                if isinstance(item, TextItem):
+                    item.set_bg_brush(brush)
 
     def _width_changed(self, width):
         self.properties.pen_width = width
@@ -443,3 +578,8 @@ class MainWindow(QMainWindow):
                 serialization.load_scene(self.scene, filepath)
             except Exception as e:
                 QMessageBox.critical(self, "Error", f"Failed to load file: {str(e)}")
+
+    def _show_print_preview(self):
+        from core.print_dialog import PrintPreviewDialog
+        dlg = PrintPreviewDialog(self.scene, self.view, self)
+        dlg.exec()

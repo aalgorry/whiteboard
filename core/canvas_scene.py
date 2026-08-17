@@ -150,6 +150,12 @@ class CanvasScene(QGraphicsScene):
             
             self.current_item.setFont(scaled_font)
             self.current_item.setDefaultTextColor(self.properties.text_color)
+
+            # Apply text background color if not fully transparent
+            if self.properties.text_bg_color.alpha() > 0:
+                bg_brush = QBrush(self.properties.text_bg_color, Qt.BrushStyle.SolidPattern)
+                self.current_item.set_bg_brush(bg_brush)
+
             self.current_item.setPos(pos)
             self.addItem(self.current_item)
             self.drawing = False
@@ -165,6 +171,7 @@ class CanvasScene(QGraphicsScene):
             
             if hasattr(self.parent(), 'set_tool'):
                 self.parent().set_tool(ToolType.SELECT)
+
             
         elif tool == ToolType.GRID:
             base_w = 100 * inverse_scale
@@ -219,8 +226,12 @@ class CanvasScene(QGraphicsScene):
             from history.commands import AddCommand
             self.undo_stack.push(AddCommand(self, self.current_item))
             self.current_item = None
-            
-            if hasattr(self.parent(), 'set_tool'):
-                self.parent().set_tool(ToolType.SELECT)
-            
+
+            # FREEHAND stays active so the user can draw multiple strokes
+            # without having to re-select the tool each time.
+            # All other tools return to SELECT after placing a shape.
+            if self.properties.current_tool != ToolType.FREEHAND:
+                if hasattr(self.parent(), 'set_tool'):
+                    self.parent().set_tool(ToolType.SELECT)
+
         super().mouseReleaseEvent(event)

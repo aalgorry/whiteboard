@@ -33,6 +33,7 @@ class CanvasProperties:
     # Text properties
     font: QFont = field(default_factory=lambda: QFont("Arial", 14))
     text_color: QColor = field(default_factory=lambda: QColor(Qt.GlobalColor.black))
+    text_bg_color: QColor = field(default_factory=lambda: QColor(Qt.GlobalColor.transparent))
 
     # Grid (Table) properties
     grid_rows: int = 3

@@ -16,18 +16,29 @@ def get_icon_path():
 
 def main():
     app = QApplication(sys.argv)
-    
+
+    # App metadata — helps Linux DEs (GNOME, KDE) identify the window
+    app.setApplicationName("Whiteboard")
+    app.setApplicationDisplayName("Whiteboard")
+    app.setOrganizationName("Aldo")
+    # Links the process to whiteboard.desktop so GNOME/KDE shows the correct dock icon
+    app.setDesktopFileName("whiteboard")
+
     # Modern style for Ubuntu/Linux
     app.setStyle("Fusion")
-    
-    # Set application icon (taskbar + window)
+
+    # Resolve and apply icon
     icon_path = get_icon_path()
     if os.path.exists(icon_path):
-        app.setWindowIcon(QIcon(icon_path))
-    
+        icon = QIcon(icon_path)
+        app.setWindowIcon(icon)       # fallback for most toolkits
+    else:
+        icon = QIcon()
+
     window = MainWindow()
+    window.setWindowIcon(icon)        # explicitly set on the window (title bar + taskbar)
     window.show()
-    
+
     sys.exit(app.exec())
 
 if __name__ == "__main__":

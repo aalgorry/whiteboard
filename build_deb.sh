@@ -14,6 +14,16 @@ INSTALL_DIR="/opt/${APP}"
 echo "=== Witeboard Packager ==="
 echo "Building ${PKG_NAME}.deb ..."
 
+# ── 0. Activate virtual environment (optional — skipped in CI) ────────────────
+VENV_DIR="$(dirname "$0")/venv"
+if [ -f "${VENV_DIR}/bin/activate" ]; then
+    echo "[0/5] Activating venv at ${VENV_DIR}..."
+    # shellcheck source=/dev/null
+    source "${VENV_DIR}/bin/activate"
+else
+    echo "[0/5] No venv found — using system Python (CI mode)."
+fi
+
 # ── 1. Install build dependencies ─────────────────────────────────────────────
 echo "[1/5] Installing build tools..."
 pip install pyinstaller Pillow --quiet

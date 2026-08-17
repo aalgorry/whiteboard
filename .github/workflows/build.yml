@@ -82,6 +82,7 @@ jobs:
         run: |
           pip install --upgrade pip
           pip install -r requirements.txt
+          pip install pyinstaller pillow
 
       - name: Build .deb package
         run: bash build_deb.sh

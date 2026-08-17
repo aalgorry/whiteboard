@@ -25,6 +25,7 @@ a = Analysis(
         'PyQt6.QtGui',
         'PyQt6.QtWidgets',
         'PyQt6.QtSvg',
+        'PyQt6.QtPrintSupport',
         'PyQt6.sip',
         'qtawesome',
     ] + collect_submodules('qtawesome'),
@@ -40,6 +41,14 @@ a = Analysis(
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
+import sys
+
+# Select correct icon format per platform
+if sys.platform == 'win32':
+    app_icon = 'assets/icons/whiteboard.ico'
+else:
+    app_icon = 'assets/icons/whiteboard.png'
+
 exe = EXE(
     pyz,
     a.scripts,
@@ -51,7 +60,7 @@ exe = EXE(
     strip=False,
     upx=True,
     console=False,   # No terminal window
-    icon='assets/icons/whiteboard.png',
+    icon=app_icon,
 )
 
 coll = COLLECT(

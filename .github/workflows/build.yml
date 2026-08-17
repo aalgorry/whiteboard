@@ -1,0 +1,136 @@
+name: Build Installers
+
+on:
+  push:
+    tags:
+      - "v*.*.*"        # Triggered on version tags: v1.0.0, v1.2.3, etc.
+  workflow_dispatch:    # Also allows manual trigger from the GitHub UI
+
+permissions:
+  contents: write       # Needed to create GitHub Releases
+
+jobs:
+
+  # ─────────────────────────────────────────────────────────────
+  #  WINDOWS — PyInstaller + Inno Setup → whiteboard_setup.exe
+  # ─────────────────────────────────────────────────────────────
+  build-windows:
+    name: 🪟 Windows Installer
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller pillow
+
+      - name: Convert PNG icon to ICO (Windows)
+        run: |
+          python -c "
+          from PIL import Image
+          img = Image.open('assets/icons/whiteboard_256.png')
+          sizes = [(16,16),(32,32),(48,48),(128,128),(256,256)]
+          img.save('assets/icons/whiteboard.ico', format='ICO', sizes=sizes)
+          print('Icon converted successfully')
+          "
+
+      - name: Build with PyInstaller
+        run: pyinstaller --clean --noconfirm whiteboard.spec
+
+      - name: Build Windows installer with Inno Setup
+        uses: Minionguyjpro/Inno-Setup-Action@v1.2.4
+        with:
+          path: installer/whiteboard.iss
+          options: /O+
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: whiteboard-windows-installer
+          path: installer/Output/whiteboard_setup.exe
+          retention-days: 30
+
+  # ─────────────────────────────────────────────────────────────
+  #  LINUX — build_deb.sh → whiteboard_1.0.0_amd64.deb
+  # ─────────────────────────────────────────────────────────────
+  build-linux:
+    name: 🐧 Linux .deb Package
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install system dependencies
+        run: sudo apt-get install -y dpkg-dev
+
+      - name: Install Python dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build .deb package
+        run: bash build_deb.sh
+
+      - name: Upload Linux .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: whiteboard-linux-deb
+          path: "*.deb"
+          retention-days: 30
+
+  # ─────────────────────────────────────────────────────────────
+  #  RELEASE — Publishes artifacts to GitHub Releases (on tag)
+  # ─────────────────────────────────────────────────────────────
+  release:
+    name: 🚀 Create GitHub Release
+    runs-on: ubuntu-latest
+    needs: [build-windows, build-linux]
+    if: startsWith(github.ref, 'refs/tags/')
+
+    steps:
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: whiteboard-windows-installer
+          path: ./release
+
+      - name: Download Linux artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: whiteboard-linux-deb
+          path: ./release
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Whiteboard ${{ github.ref_name }}"
+          body: |
+            ## Whiteboard ${{ github.ref_name }}
+
+            ### Downloads
+            | Platform | File |
+            |----------|------|
+            | 🪟 Windows | `whiteboard_setup.exe` |
+            | 🐧 Ubuntu/Debian | `whiteboard_1.0.0_amd64.deb` |
+
+            ### Installation
+            **Windows:** Run `whiteboard_setup.exe` and follow the wizard.
+            **Linux:** `sudo dpkg -i whiteboard_1.0.0_amd64.deb`
+          files: ./release/*
+          draft: false
+          prerelease: false
